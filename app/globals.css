@@ -1,0 +1,17 @@
+@keyframes loseFlash {
+  0% {
+    background-color: rgba(239, 68, 68, 0.85); /* Bright red flash */
+    border-color: rgba(248, 113, 113, 1);
+    box-shadow: 0 0 30px rgba(239, 68, 68, 0.5);
+  }
+  100% {
+    background-color: rgba(127, 29, 29, 0.35); /* Settles to subtle red */
+    border-color: rgba(239, 68, 68, 0.35);
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.3);
+  }
+}
+
+.lost {
+  background-image: none !important; /* Removes Tailwind's gradient so the red shows */
+  animation: loseFlash 1.5s ease-out forwards; /* Runs for 1.5s and stays on the 100% subtle red */
+}

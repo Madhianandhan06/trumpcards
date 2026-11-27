@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react'
 import type { CardPair, CardStat, TrumpCard } from './TRCtypes'
-
+import './globals.css'
 const deck: TrumpCard[] = [
   { name: "Saltwater Crocodile", power: 94, strength: 92, biteforce: 99, life: 70, agility: 45, speed: 35 },
   { name: "Siberian Tiger", power: 90, strength: 88, biteforce: 82, life: 20, agility: 92, speed: 78 },
@@ -24,11 +24,67 @@ const types: CardStat[] = [
   'power', 'strength', 'biteforce', 'life', 'agility', 'speed'
 ];
 
+function playSound(type: 'win' | 'lose' | 'tie' | 'next') {
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+
+  const ctx = new AudioCtx();
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+
+  const now = ctx.currentTime;
+
+  if (type === 'win') {
+    // Cheerful ascending chime
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(523.25, now);       // C5
+    osc.frequency.setValueAtTime(659.25, now + 0.1); // E5
+    osc.frequency.setValueAtTime(783.99, now + 0.2); // G5
+    gain.gain.setValueAtTime(0.2, now);
+    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.45);
+    osc.start(now);
+    osc.stop(now + 0.45);
+  } else if (type === 'lose') {
+    // Low descending buzz
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.linearRampToValueAtTime(110, now + 0.35);
+    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+    osc.start(now);
+    osc.stop(now + 0.4);
+  } else if (type === 'tie') {
+    // Neutral double beep
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(440, now);
+    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  } else if (type === 'next') {
+    // Quick card flip/whoosh pop
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(300, now);
+    osc.frequency.exponentialRampToValueAtTime(600, now + 0.1);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+}
+
+
+
+
 const page = () => {
   const [cards, setCards] = useState<CardPair | null>(null);
   const [round, setRound] = useState(1);
   const [p1Score, setP1Score] = useState(0);
   const [p2Score, setP2Score] = useState(0);
+  const [winner, setWinner] = useState('');
   const [result, setResult] = useState('');
   const [roundComplete, setRoundComplete] = useState(false);
   const [gameOver, setGameOver] = useState(false);
@@ -47,24 +103,53 @@ const page = () => {
 
   const [p1Card, p2Card] = cards;
 
+  const p1Lost = roundComplete && result === 'Player 2 won this round';
+  const p2Lost = roundComplete && result === 'Player 1 won this round';
+
+
   function playStat(stat: CardStat) {
-    if (roundComplete || gameOver) return;
+
+    if (round === 5) {
+      playSound('win')
+      setResult('Game over!');
+      setWinner(
+        p1Score > p2Score
+          ? 'P1 Won this match'
+          : p2Score > p1Score
+            ? 'P2 Won this match'
+            : "It's a Draw!"
+      );
+      setGameOver(true);
+      setResult('Game over!');
+      return;
+    }
 
     setRoundComplete(true);
     if (p1Card[stat] > p2Card[stat]) {
       setResult('Player 1 won this round');
       setP1Score(score => score + 1);
+      playSound('win')
     } else if (p1Card[stat] < p2Card[stat]) {
       setResult('Player 2 won this round');
       setP2Score(score => score + 1);
+      playSound('lose')
     } else {
       setResult("It's a tie!");
+      playSound('tie')
     }
   }
 
   function nextCard() {
     if (!roundComplete) return;
-    if (round === 10) {
+    playSound('next')
+    if (round === 5) {
+      setWinner(
+        p1Score > p2Score
+          ? 'P1 Won this match'
+          : p2Score > p1Score
+            ? 'P2 Won this match'
+            : "It's a Draw!"
+      );
       setGameOver(true);
       setResult('Game over!');
       return;
@@ -75,6 +160,19 @@ const page = () => {
     setRoundComplete(false);
     setResult('');
   }
+
+  function playAgain() {
+    playSound('next');
+    setCards(getTwoRandomCards());
+    setRound(1);
+    setP1Score(0);
+    setP2Score(0);
+    setResult('');
+    setRoundComplete(false);
+    setGameOver(false);
+    setWinner('')
+  }
+
 
   return (
     <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,_#1e3a2a_0%,_#0f1b15_42%,_#070d0a_100%)] px-4 py-8 text-slate-100 sm:px-6 sm:py-12">
@@ -97,13 +195,17 @@ const page = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-5 md:grid-cols-2">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-2">
           {/* Player Card */}
-          <div className="rounded-3xl border border-lime-200/15 bg-gradient-to-br from-emerald-900/40 via-slate-900/95 to-slate-950/95 p-5 shadow-2xl shadow-black/30 sm:p-7">
-            <h2 id="p1-name" className="mb-5 text-center text-2xl font-extrabold text-lime-300">Player Card</h2>
+          <div
+            className={`rounded-3xl border border-lime-200/15 bg-gradient-to-br from-emerald-900/40 via-slate-900/95 to-slate-950/95 p-5 shadow-2xl shadow-black/30 sm:p-7 ${p1Lost ? 'lost' : ''
+              }`}
+          >
+
+            <h2 id="p1-name" className="mb-5 text-center text-2xl font-extrabold text-lime-300">Player_1</h2>
             <div id="p1-stats">
-              <ul className="grid gap-2.5">
-                <li className="mb-2 text-center text-lg font-bold text-white">{p1Card.name}</li>
+              <ul className="grid gap-1.5">
+                <li className="mb-2 text-center text-sm font-bold text-white">{p1Card.name}</li>
                 {types.map(stat => (
                   <li key={stat}>
                     <button
@@ -120,14 +222,18 @@ const page = () => {
             </div>
           </div>
 
-          <div className="rounded-3xl border border-white/10 bg-gradient-to-br from-slate-800/80 via-slate-900/95 to-slate-950/95 p-5 shadow-2xl shadow-black/30 sm:p-7">
+          <div
+            className={`rounded-3xl border border-white/10 bg-gradient-to-br from-slate-800/80 via-slate-900/95 to-slate-950/95 p-5 shadow-2xl shadow-black/30 sm:p-7 ${p2Lost ? 'lost' : ''
+              }`}
+          >
+
             {/* Computer Card */}
-            <h2 id="p2-name" className="mb-5 text-center text-2xl font-extrabold text-sky-300">RINS Card</h2>
+            <h2 id="p2-name" className="mb-5 text-center text-2xl font-extrabold text-sky-300">RINS</h2>
             <div id="p2-stats">
-              <h3 className="mb-3 text-center text-lg font-bold text-white">
+              <h3 className="mb-3 text-center text-sm font-bold text-white">
                 {roundComplete || gameOver ? p2Card.name : 'Hidden card'}
               </h3>
-              <ul className="grid gap-2.5">
+              <ul className="grid gap-1.5">
                 {types.map(stat => (
                   <li key={stat} className="flex min-h-12 items-center justify-between rounded-xl border border-white/10 bg-slate-950/35 px-4 py-3">
                     <span className="text-xs font-bold tracking-widest text-slate-400">{stat.toUpperCase()}</span>
@@ -140,16 +246,24 @@ const page = () => {
         </div>
 
         <div className="mt-7 min-h-7 text-center text-lg font-bold text-lime-200" id="status-msg" aria-live="polite">
-          {result || 'Choose a stat to play this round.'}
+          {winner}
         </div>
         <div className="mt-4 flex justify-center">
-          <button
+          {!gameOver && <button
             disabled={!roundComplete || gameOver}
             className="rounded-full border border-lime-200/30 bg-gradient-to-r from-lime-300 to-lime-500 px-7 py-3 font-extrabold text-slate-950 shadow-lg shadow-lime-950/40 transition hover:-translate-y-0.5 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime-200 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:brightness-100"
             onClick={nextCard}
           >
-            {gameOver ? 'Game Complete' : 'Next Card'}
-          </button>
+            {gameOver ? 'Game Completed' : 'Next Card'}
+          </button>}
+
+          {gameOver && <button
+            className="rounded-full border border-lime-200/30 bg-gradient-to-r from-lime-300 to-lime-500 px-7 py-3 font-extrabold text-slate-950 shadow-lg shadow-lime-950/40 transition hover:-translate-y-0.5 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-lime-200 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:brightness-100"
+            onClick={() => playAgain()
+            }
+          >
+            {gameOver && 'Play Again'}
+          </button>}
         </div>
       </div>
     </main>
