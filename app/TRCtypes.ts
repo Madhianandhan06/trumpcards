@@ -4,7 +4,8 @@ export type CardStat =
   | 'biteforce'
   | 'life'
   | 'agility'
-  | 'speed';
+  | 'speed'
+  | 'dangerScore';
 
 export type TrumpCard = {
   name: string;
