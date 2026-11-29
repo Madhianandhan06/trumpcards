@@ -7,7 +7,11 @@ const cors = require('cors');
 const app = express();
 app.use(cors());
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: 'http://localhost:3000' } });
+const io = new Server(server, {
+  cors: {
+    origin: ['http://localhost:3000', 'https://trumpcards-ruby.vercel.app'],
+  },
+});
 
 // 1. YOUR EXACT DECK & HELPER
 const deck = [
