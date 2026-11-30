@@ -96,6 +96,8 @@ export default function page() {
   const [winner, setWinner] = useState<null | string>(null);
   const [errorMessage, setErrorMessage] = useState('');
 
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  
   function joinRoom() {
     setJoin(true)
   }
@@ -106,6 +108,10 @@ export default function page() {
 
   console.log(cardType)
 
+  useEffect(() => {
+    if (isJoin) inputRef.current?.focus();
+  }, [isJoin]);
+  
   useEffect(() => {
     const handleRoomCreated = ({ roomId }: { roomId: string }) => {
       console.log('Room created:', roomId);
@@ -186,6 +192,7 @@ export default function page() {
         {isJoin &&
           <input
             type="text"
+            ref={inputRef}
             placeholder='Enter invitation code here...'
             className='bg-slate-800 m-2 rounded-lg p-1'
             onChange={(e) => setroomId(e.target.value)}
