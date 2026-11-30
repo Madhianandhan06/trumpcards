@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from 'react'
-import type { CardStat, TrumpCard } from './TRCtypes'
+import type { TrumpCard } from './TRCtypes'
 import './globals.css'
 import { socket } from '@/lib/socket';
 
@@ -25,9 +25,6 @@ type RoundResult = {
   opponentScore: number;
 };
 
-const types: CardStat[] = [
-  'power', 'strength', 'biteforce', 'life', 'agility', 'speed', 'dangerScore'
-];
 
 function playSound(type: 'win' | 'lose' | 'tie' | 'next') {
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -84,6 +81,7 @@ function playSound(type: 'win' | 'lose' | 'tie' | 'next') {
 export default function page() {
 
 
+  const [cardType, setCardType] = useState('wwe');
   const [roomId, setRoomId] = useState('');
   const [roundStart, setRoundStart] = useState<RoundStart | null>(null);
 
@@ -96,6 +94,7 @@ export default function page() {
   const [opponentScore, setOpponentScore] = useState(0);
 
   const [winner, setWinner] = useState<null | string>(null);
+  const [errorMessage, setErrorMessage] = useState('');
 
   function joinRoom() {
     setJoin(true)
@@ -105,39 +104,49 @@ export default function page() {
     socket.emit('play_stat', { roomId, stat });
   }
 
+  console.log(cardType)
+
   useEffect(() => {
-    socket.connect();
-
-    socket.on('room_created', ({ roomId }) => {
+    const handleRoomCreated = ({ roomId }: { roomId: string }) => {
       console.log('Room created:', roomId);
-      setRoomId(roomId)
-    });
-
-    socket.on('round_start', (data: RoundStart) => {
-      setRoundStart(data)
+      setRoomId(roomId);
+      setErrorMessage('');
+    };
+    const handleRoundStart = (data: RoundStart) => {
+      setRoundStart(data);
       setResult(null);
       setMyScore(data.myScore);
       setOpponentScore(data.opponentScore);
       console.log(data);
-    });
-
-    socket.on('round_result', (result: RoundResult) => {
+    };
+    const handleRoundResult = (result: RoundResult) => {
       console.log('Round result:', result);
       setResult(result);
       setMyScore(result.myScore);
       setOpponentScore(result.opponentScore);
-    });
-
-    socket.on('game_over', (data) => {
+    };
+    const handleGameOver = (data: { winner: string }) => {
       console.log('Game over:', data);
       setWinner(data.winner);
-    });
+    };
+    const handleError = (message: string) => setErrorMessage(message);
+    const handleConnectionError = (error: Error) => setErrorMessage(error.message);
+
+    socket.on('room_created', handleRoomCreated);
+    socket.on('round_start', handleRoundStart);
+    socket.on('round_result', handleRoundResult);
+    socket.on('game_over', handleGameOver);
+    socket.on('error_msg', handleError);
+    socket.on('connect_error', handleConnectionError);
+    socket.connect();
 
     return () => {
-      socket.off('room_created');
-      socket.off('round_start');
-      socket.off('round_result');
-      socket.off('game_over');
+      socket.off('room_created', handleRoomCreated);
+      socket.off('round_start', handleRoundStart);
+      socket.off('round_result', handleRoundResult);
+      socket.off('game_over', handleGameOver);
+      socket.off('error_msg', handleError);
+      socket.off('connect_error', handleConnectionError);
       socket.disconnect();
     };
   }, []);
@@ -148,6 +157,9 @@ export default function page() {
   const opponentCard = result
     ? result.playerIndex === 0 ? result.p2Card : result.p1Card
     : null;
+  const types = Object.entries(myCard ?? {})
+    .filter(([key, value]) => key !== '__v' && typeof value === 'number' && Number.isFinite(value))
+    .map(([key]) => key);
 
   return (
     <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,_#1e3a2a_0%,_#0f1b15_42%,_#070d0a_100%)] px-4 py-8 text-slate-100 sm:px-6 sm:py-12">
@@ -157,11 +169,19 @@ export default function page() {
           🦁 Animal Trump Cards
         </h1>
 
+        <select onChange={(e) => setCardType(e.target.value)} name="cards" id="cards-select" value={cardType} className='bg-slate-800 m-2 rounded-lg p-1'>
+          <option value="animals">Animals</option>
+          <option value="ben10">Ben-Aliens</option>
+          <option value="rangers">Power-Rangers</option>
+          <option value="wwe">WWE</option>
+        </select>
+
         <button
           className='bg-emerald-600 px-2 py-1 my-0.5 rounded-lg'
-          onClick={() => socket.emit('create_room')}>
+          onClick={() => socket.emit('create_room', { category: cardType })}>
           Create Room
         </button>
+        {errorMessage && <p className="my-2 text-sm text-red-300" role="alert">{errorMessage}</p>}
 
         {isJoin &&
           <input
@@ -221,7 +241,7 @@ export default function page() {
             <h2 id="p1-name" className="mb-5 text-center text-2xl font-extrabold text-lime-300">You</h2>
             <div id="p1-stats">
               <ul className="grid gap-1.5">
-                <li className="mb-2 text-center text-sm font-bold text-white">{myCard?.name}</li>
+                <li className="mb-2 text-center text-sm font-bold text-white">{myCard?.name ?? 'Hidden Card'}</li>
                 {types.map(stat => (
                   <li key={stat}>
                     <button
@@ -242,9 +262,9 @@ export default function page() {
             {/* Computer Card */}
             <h2 id="p2-name" className="mb-5 text-center text-2xl font-extrabold text-sky-300">Opponent</h2>
             <div id="p2-stats">
-              {/* <h3 className="mb-3 text-center text-sm font-bold text-white">
+              <h3 className="mb-3 text-center text-sm font-bold text-white">
                 {opponentCard?.name ?? 'Hidden card'}
-              </h3> */}
+              </h3>
               <ul className="grid gap-1.5">
                 {types.map(stat => (
                   <li key={stat} className="flex min-h-12 items-center justify-between rounded-xl border border-white/10 bg-slate-950/35 px-4 py-3">

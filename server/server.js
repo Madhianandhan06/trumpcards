@@ -1,8 +1,12 @@
 // server.js
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
+
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
+const mongoose = require('mongoose');
 
 const app = express();
 app.use(cors());
@@ -12,6 +16,13 @@ const io = new Server(server, {
     origin: ['http://localhost:3000', 'https://trumpcards-ruby.vercel.app'],
   },
 });
+
+const collectionByCategory = {
+  animals: 'animals',
+  ben10: 'aliens',
+  rangers: 'rangers',
+  wwe: 'wwe',
+};
 
 // 1. YOUR EXACT DECK & HELPER
 const deck = [
@@ -42,13 +53,13 @@ const deck = [
   { name: "Alligator Snapping Turtle", power: 60, strength: 62, biteforce: 89, life: 85, agility: 20, speed: 18, dangerScore: 45 },
 ];
 
-function getTwoRandomCards() {
-  const firstIndex = Math.floor(Math.random() * deck.length);
-  let secondIndex = Math.floor(Math.random() * deck.length);
+function getTwoRandomCards(activeDeck) {
+  const firstIndex = Math.floor(Math.random() * activeDeck.length);
+  let secondIndex = Math.floor(Math.random() * activeDeck.length);
   while (secondIndex === firstIndex) {
-    secondIndex = Math.floor(Math.random() * deck.length);
+    secondIndex = Math.floor(Math.random() * activeDeck.length);
   }
-  return [deck[firstIndex], deck[secondIndex]];
+  return [activeDeck[firstIndex], activeDeck[secondIndex]];
 }
 
 function startNextRound(roomId, room) {
@@ -70,7 +81,7 @@ function startNextRound(roomId, room) {
   room.turnIndex = room.turnIndex === 0 ? 1 : 0;
   room.isResolving = false;
 
-  room.currentCards = getTwoRandomCards();
+  room.currentCards = getTwoRandomCards(room.deck);
 
   emitRoundStart(room);
 }
@@ -93,20 +104,48 @@ function emitRoundStart(room) {
 io.on('connection', (socket) => {
 
   // P1 creates room
-  socket.on('create_room', () => {
-    const roomId = Math.random().toString(36).substring(2, 6).toUpperCase();
-    rooms.set(roomId, {
-      roomId,
-      players: [socket.id], // [P1_socketId, P2_socketId]
-      p1Score: 0,
-      p2Score: 0,
-      round: 1,
-      turnIndex: 0, // 0 = P1 picks stat, 1 = P2 picks stat
-      currentCards: null,
-      isResolving: false,
-    });
-    socket.join(roomId);
-    socket.emit('room_created', { roomId });
+  socket.on('create_room', async ({ category } = {}) => {
+    try {
+      if (typeof category !== 'string' || !category.trim()) {
+        socket.emit('error_msg', 'Choose a valid card category.');
+        return;
+      }
+
+      const normalizedCategory = category.trim().toLowerCase();
+      const collectionName = collectionByCategory[normalizedCategory];
+      if (!collectionName) {
+        socket.emit('error_msg', 'That card category is not supported.');
+        return;
+      }
+
+      const deck = await mongoose.connection.db
+        .collection(collectionName)
+        .find({})
+        .toArray();
+      if (deck.length < 2) {
+        socket.emit('error_msg', `The "${category}" collection needs at least two cards.`);
+        return;
+      }
+
+      const roomId = Math.random().toString(36).substring(2, 6).toUpperCase();
+      rooms.set(roomId, {
+        roomId,
+        category: normalizedCategory,
+        deck,
+        players: [socket.id], // [P1_socketId, P2_socketId]
+        p1Score: 0,
+        p2Score: 0,
+        round: 1,
+        turnIndex: 0, // 0 = P1 picks stat, 1 = P2 picks stat
+        currentCards: null,
+        isResolving: false,
+      });
+      socket.join(roomId);
+      socket.emit('room_created', { roomId });
+    } catch (error) {
+      console.error(`Failed to load the "${category}" deck:`, error);
+      socket.emit('error_msg', 'Could not load that deck from the database.');
+    }
   });
 
   // P2 accepts invite & joins
@@ -120,7 +159,7 @@ io.on('connection', (socket) => {
     socket.join(roomId);
 
     // Deal first round
-    room.currentCards = getTwoRandomCards();
+    room.currentCards = getTwoRandomCards(room.deck);
 
     emitRoundStart(room);
   });
@@ -136,6 +175,11 @@ io.on('connection', (socket) => {
 
     room.isResolving = true;
     const [p1Card, p2Card] = room.currentCards;
+    if (!Number.isFinite(p1Card[stat]) || !Number.isFinite(p2Card[stat])) {
+      room.isResolving = false;
+      socket.emit('error_msg', 'That stat is missing from one or both cards.');
+      return;
+    }
     let roundWinner = 'TIE';
 
     // YOUR EXACT COMPARISON LOGIC
@@ -175,5 +219,20 @@ io.on('connection', (socket) => {
   });
 });
 
-const port = process.env.PORT || 4000;
-server.listen(port, () => console.log(`Game server running on port ${port}`));
+async function startServer() {
+  const mongoUri = process.env.MONGO_URI?.trim();
+  if (!mongoUri || !/^mongodb(?:\+srv)?:\/\//i.test(mongoUri)) {
+    throw new Error('MONGO_URI in server/.env must start with mongodb:// or mongodb+srv://.');
+  }
+
+  await mongoose.connect(mongoUri, { dbName: 'trumpCards' });
+  console.log(`Connected to MongoDB database "${mongoose.connection.name}".`);
+
+  const port = process.env.PORT || 4000;
+  server.listen(port, () => console.log(`Game server running on port ${port}`));
+}
+
+startServer().catch((error) => {
+  console.error('Failed to start game server:', error);
+  process.exitCode = 1;
+});
