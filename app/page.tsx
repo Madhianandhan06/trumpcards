@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { TrumpCard } from './TRCtypes'
 import './globals.css'
 import { socket } from '@/lib/socket';
