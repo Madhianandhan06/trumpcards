@@ -25,6 +25,8 @@ type RoundResult = {
   opponentScore: number;
 };
 
+type PlayerWinner = 'P1' | 'P2' | 'TIE';
+
 
 function playSound(type: 'win' | 'lose' | 'tie' | 'next') {
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -93,11 +95,11 @@ export default function page() {
   const [myScore, setMyScore] = useState(0);
   const [opponentScore, setOpponentScore] = useState(0);
 
-  const [winner, setWinner] = useState<null | string>(null);
+  const [winner, setWinner] = useState<PlayerWinner | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
 
   const inputRef = useRef<HTMLInputElement | null>(null);
-  
+
   function joinRoom() {
     setJoin(true)
   }
@@ -107,11 +109,11 @@ export default function page() {
   }
 
   console.log(cardType)
-
+  console.log(winner)
   useEffect(() => {
     if (isJoin) inputRef.current?.focus();
   }, [isJoin]);
-  
+
   useEffect(() => {
     const handleRoomCreated = ({ roomId }: { roomId: string }) => {
       console.log('Room created:', roomId);
@@ -131,7 +133,7 @@ export default function page() {
       setMyScore(result.myScore);
       setOpponentScore(result.opponentScore);
     };
-    const handleGameOver = (data: { winner: string }) => {
+    const handleGameOver = (data: { winner: PlayerWinner }) => {
       console.log('Game over:', data);
       setWinner(data.winner);
     };
@@ -157,12 +159,13 @@ export default function page() {
     };
   }, []);
 
-  const myCard = result
-    ? result.playerIndex === 0 ? result.p1Card : result.p2Card
-    : roundStart?.myCard;
-  const opponentCard = result
-    ? result.playerIndex === 0 ? result.p2Card : result.p1Card
-    : null;
+  const playerIndex = result?.playerIndex ?? roundStart?.playerIndex;
+  const winnerName = (player: Exclude<PlayerWinner, 'TIE'>) => {
+    if (playerIndex === undefined) return null;
+    return playerIndex === (player === 'P1' ? 0 : 1) ? 'You' : 'Opponent';
+  };
+  const myCard = result ? result.playerIndex === 0 ? result.p1Card : result.p2Card : roundStart?.myCard;
+  const opponentCard = result ? result.playerIndex === 0 ? result.p2Card : result.p1Card : null;
   const types = Object.entries(myCard ?? {})
     .filter(([key, value]) => key !== '__v' && typeof value === 'number' && Number.isFinite(value))
     .map(([key]) => key);
@@ -172,49 +175,49 @@ export default function page() {
 
       <div className="mx-auto w-full max-w-5xl">
         <h1 className="mb-8 text-center text-4xl font-black tracking-tight text-white sm:mb-10 sm:text-5xl">
-          🦁 Animal Trump Cards
+          Trump<span className="text-red-600">Cards</span>
         </h1>
-
-        <select onChange={(e) => setCardType(e.target.value)} name="cards" id="cards-select" value={cardType} className='bg-slate-800 m-2 rounded-lg p-1'>
-          <option value="animals">Animals</option>
-          <option value="ben10">Ben-Aliens</option>
-          <option value="rangers">Power-Rangers</option>
-          <option value="wwe">WWE</option>
-        </select>
-
-        <button
-          className='bg-emerald-600 px-2 py-1 my-0.5 rounded-lg'
-          onClick={() => socket.emit('create_room', { category: cardType })}>
-          Create Room
-        </button>
-        {errorMessage && <p className="my-2 text-sm text-red-300" role="alert">{errorMessage}</p>}
-
-        {isJoin &&
-          <input
-            type="text"
-            ref={inputRef}
-            placeholder='Enter invitation code here...'
-            className='bg-slate-800 m-2 rounded-lg p-1'
-            onChange={(e) => setroomId(e.target.value)}
-          />}
-
-        {!isJoin ? (<button
-          className='bg-emerald-600 px-2 py-1 mx-0.5 rounded-lg'
-          onClick={() => joinRoom()}>
-          Join Room
-        </button>) : (<button
-          className='bg-emerald-600 px-2 py-1 mx-0.5 rounded-lg'
-          onClick={() => {
-            setRoomId(roomID);
-            socket.emit('join_room', { roomId: roomID });
-          }}>
-          Confirm Join
-        </button>)}
-
         {roomId &&
-          <div className='flex flex-col mx-4'>
+          <div className='flex absolute  top-[1rem] right-0 flex-col mx-4'>
             <strong>Your room ID: {roomId}</strong>
           </div>}
+        <div className="mb-2 flex flex-col items-center justify-center gap-2 sm:flex-row sm:gap-4">
+          <select className='bg-slate-800 w-1/2 rounded-lg px-3 py-2' onChange={(e) => setCardType(e.target.value)} name="cards" id="cards-select" value={cardType}>
+            <option value="animals">Animals</option>
+            <option value="ben10">Ben-Aliens</option>
+            <option value="rangers">Power-Rangers</option>
+            <option value="wwe">WWE</option>
+          </select>
+
+          <button
+            className='bg-emerald-600 w-1/2 px-3 py-2 rounded-lg'
+            onClick={() => socket.emit('create_room', { category: cardType })}>
+            Create Room
+          </button>
+          {errorMessage && <p className="my-2 text-sm text-red-300" role="alert">{errorMessage}</p>}
+
+          {isJoin &&
+            <input
+              type="text"
+              ref={inputRef}
+              placeholder='Enter invitation code here...'
+              className='bg-slate-800 w-1/2 m-2 rounded-lg p-1'
+              onChange={(e) => setroomId(e.target.value)}
+            />}
+
+          {!isJoin ? (<button
+            className='bg-emerald-600 w-1/2 px-3 py-2 rounded-lg'
+            onClick={() => joinRoom()}>
+            Join Room
+          </button>) : (<button
+            className='bg-emerald-600 w-1/2 px-3 py-2 rounded-lg'
+            onClick={() => {
+              setRoomId(roomID);
+              socket.emit('join_room', { roomId: roomID });
+            }}>
+            Confirm Join
+          </button>)}
+        </div>
 
         <div className="mx-auto mb-8 grid max-w-2xl grid-cols-3 gap-2 sm:mb-10 sm:gap-3">
           <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-2 py-4 text-center text-xs font-semibold text-slate-400 shadow-xl backdrop-blur sm:text-sm">
@@ -229,15 +232,22 @@ export default function page() {
           </div>
         </div>
 
-        <h3 className="text-center text-lg font-bold text-lime-200">
-          {roundStart?.isMyTurn ? 'Your turn' : "Opponent's turn"}
-        </h3>
+        <div className="mx-auto mb-8 max-w-2xl text-center text-sm font-semibold text-slate-400 sm:mb-10 sm:text-base">
+          {!roundStart ?
+            <h3 className="text-center text-lg font-bold text-lime-200">
+              Create a room to play!
+            </h3>
+            : (<h3 className="text-center text-lg font-bold text-lime-200">
+              {roundStart?.isMyTurn ? 'Your turn' : "Opponent's turn"}
+            </h3>)}
+        </div>
+
 
         <div className="mt-7 min-h-7 text-center text-lg font-bold text-lime-200" id="status-msg" aria-live="polite">
           {winner
-            ? winner === 'TIE' ? "It's a tie!" : `${winner} won the match!`
+            ? winner === 'TIE' ? "It's a tie!" : winnerName(winner) ? `${winnerName(winner)} won the match!` : ''
             : result
-              ? result.roundWinner === 'TIE' ? "Round tied!" : `${result.roundWinner} won this round!`
+              ? result.roundWinner === 'TIE' ? "Round tied!" : winnerName(result.roundWinner) ? `${winnerName(result.roundWinner)} won this round!` : ''
               : ''}
         </div>
 
