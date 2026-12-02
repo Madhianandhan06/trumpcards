@@ -24,13 +24,31 @@ const collectionByCategory = {
   wwe: 'wwe',
 };
 
-function getTwoRandomCards(activeDeck) {
-  const firstIndex = Math.floor(Math.random() * activeDeck.length);
-  let secondIndex = Math.floor(Math.random() * activeDeck.length);
-  while (secondIndex === firstIndex) {
-    secondIndex = Math.floor(Math.random() * activeDeck.length);
+// converts obj_ID into string for comparison,
+// or returns the card name if no _id exists
+
+function getCardKey(card) {
+  if (card._id) return card._id.toString();
+  return card.name ?? card;
+}
+
+function getTwoRandomCards(activeDeck, excludedCards = []) {
+  if (!Array.isArray(activeDeck) || activeDeck.length < 2) return [];
+
+  const excludedKeys = new Set(excludedCards.map(getCardKey));
+  let availableCards = activeDeck.filter(card => !excludedKeys.has(getCardKey(card)));
+
+  if (availableCards.length < 2) {
+    availableCards = activeDeck;
   }
-  return [activeDeck[firstIndex], activeDeck[secondIndex]];
+
+  const shuffledCards = [...availableCards];
+  for (let i = shuffledCards.length - 1; i > 0; i--) {
+    const randomIndex = Math.floor(Math.random() * (i + 1));
+    [shuffledCards[i], shuffledCards[randomIndex]] = [shuffledCards[randomIndex], shuffledCards[i]];
+  }
+
+  return shuffledCards.slice(0, 2);
 }
 
 function startNextRound(roomId, room) {
@@ -49,7 +67,8 @@ function startNextRound(roomId, room) {
   room.turnIndex = room.turnIndex === 0 ? 1 : 0;
   room.isResolving = false;
 
-  room.currentCards = getTwoRandomCards(room.deck);
+  room.previousCards = room.currentCards ?? [];
+  room.currentCards = getTwoRandomCards(room.deck, room.previousCards);
 
   emitRoundStart(room);
 }
@@ -103,6 +122,7 @@ io.on('connection', (socket) => {
         round: 1,
         turnIndex: 0, // 0 = P1 picks stat, 1 = P2 picks stat
         currentCards: null,
+        previousCards: [],
         isResolving: false,
       });
       socket.join(roomId);
