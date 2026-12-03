@@ -7,6 +7,7 @@ import { socket } from '@/lib/socket';
 
 type RoundStart = {
   round: number;
+  roundOcc?: number;
   playerIndex: 0 | 1;
   myCard: TrumpCard;
   isMyTurn: boolean;
@@ -80,10 +81,11 @@ function playSound(type: 'win' | 'lose' | 'tie' | 'next') {
   }
 }
 
-export default function page() {
+export default function Page() {
 
 
   const [cardType, setCardType] = useState('wwe');
+  const [round, setRound] = useState(5);
   const [roomId, setRoomId] = useState('');
   const [roundStart, setRoundStart] = useState<RoundStart | null>(null);
 
@@ -110,18 +112,23 @@ export default function page() {
 
   console.log(cardType)
   console.log(winner)
+
   useEffect(() => {
     if (isJoin) inputRef.current?.focus();
   }, [isJoin]);
 
   useEffect(() => {
-    const handleRoomCreated = ({ roomId }: { roomId: string }) => {
+    const handleRoomCreated = ({ roomId, roundOcc }: { roomId: string; roundOcc: number }) => {
       console.log('Room created:', roomId);
       setRoomId(roomId);
+      setRound(roundOcc);
       setErrorMessage('');
     };
     const handleRoundStart = (data: RoundStart) => {
       setRoundStart(data);
+      if (typeof data.roundOcc === 'number' && Number.isInteger(data.roundOcc) && data.roundOcc > 0) {
+        setRound(data.roundOcc);
+      }
       setResult(null);
       setMyScore(data.myScore);
       setOpponentScore(data.opponentScore);
@@ -171,58 +178,100 @@ export default function page() {
     .map(([key]) => key);
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,_#1e3a2a_0%,_#0f1b15_42%,_#070d0a_100%)] px-4 py-8 text-slate-100 sm:px-6 sm:py-12">
+    <main className="min-h-screen overflow-x-hidden bg-[radial-gradient(ellipse_at_top,_#1e3a2a_0%,_#0f1b15_42%,_#070d0a_100%)] px-3 py-6 text-slate-100 sm:px-6 sm:py-10">
 
-      <div className="mx-auto w-full max-w-5xl">
-        <h1 className="mb-8 text-center text-4xl font-black tracking-tight text-white sm:mb-10 sm:text-5xl">
-          Trump<span className="text-red-600">Cards</span>
-        </h1>
-        {roomId &&
-          <div className='flex absolute  top-[1rem] right-0 flex-col mx-4'>
-            <strong>Your room ID: {roomId}</strong>
-          </div>}
-        <div className="mb-2 flex flex-col items-center justify-center gap-2 sm:flex-row sm:gap-4">
-          <select className='bg-slate-800 w-1/2 rounded-lg px-3 py-2' onChange={(e) => setCardType(e.target.value)} name="cards" id="cards-select" value={cardType}>
-            <option value="animals">Animals</option>
-            <option value="ben10">Ben-Aliens</option>
-            <option value="rangers">Power-Rangers</option>
-            <option value="wwe">WWE</option>
-          </select>
+      <div className="relative mx-auto w-full max-w-5xl">
+        <header className="mb-6 flex flex-col items-center gap-3 sm:mb-8">
+          <h1 className="text-center text-4xl font-black tracking-tight text-white sm:text-5xl">
+            Trump<span className="text-red-600">Cards</span>
+          </h1>
+          {roomId &&
+            <div className="rounded-full border border-lime-300/20 bg-lime-300/10 px-4 py-2 text-sm sm:absolute sm:right-0 sm:top-1">
+              <span className="text-slate-400">Room ID:</span>{' '}
+              <strong className="ml-1 font-mono tracking-wider text-lime-300">{roomId}</strong>
+            </div>}
+        </header>
+        <div className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto] lg:gap-4">
+          <label className="rounded-xl border border-white/10 bg-slate-900/70 p-1.5" htmlFor="cards-select">
+            <span className="sr-only">Card category</span>
+            <select
+              className="h-12 w-full rounded-lg border border-white/10 bg-slate-800 px-3 font-semibold text-white outline-none transition focus:border-lime-300/60 focus:ring-2 focus:ring-lime-300/20"
+              onChange={(e) => setCardType(e.target.value)}
+              name="cards"
+              id="cards-select"
+              value={cardType}
+            >
+              <option value="animals">Animals</option>
+              <option value="ben10">Ben-Aliens</option>
+              <option value="rangers">Power-Rangers</option>
+              <option value="wwe">WWE</option>
+            </select>
+          </label>
 
-          <button
-            className='bg-emerald-600 w-1/2 px-3 py-2 rounded-lg'
-            onClick={() => socket.emit('create_room', { category: cardType })}>
-            Create Room
-          </button>
-          {errorMessage && <p className="my-2 text-sm text-red-300" role="alert">{errorMessage}</p>}
+          <div className="flex h-full items-center gap-1 rounded-xl border border-white/10 bg-slate-900/70 p-1.5">
+            <span className="px-2 text-sm font-bold text-slate-300">Rounds</span>
+            {[25, 35, 50].map((roundCount) => (
+              <button
+                key={roundCount}
+                type="button"
+                aria-pressed={round === roundCount}
+                className={`h-12 flex-1 rounded-lg px-3 text-sm font-black transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-300 ${round === roundCount
+                  ? 'bg-lime-300 text-slate-950 shadow-lg shadow-lime-300/10'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+                  }`}
+                onClick={() => setRound(roundCount)}
+              >
+                {roundCount}
+              </button>
+            ))}
+          </div>
+          <div className="mb-2 flex flex-wrap items-stretch justify-center gap-2 sm:col-span-2 sm:gap-3 lg:col-span-1 lg:flex-nowrap lg:justify-start">
+            <button
+              type="button"
+              disabled={!round || round <= 0}
+              className="h-12 min-w-32 flex-1 rounded-xl bg-emerald-600 px-4 text-sm font-black text-white shadow-lg shadow-emerald-950/40 transition hover:bg-emerald-500 active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() =>
+                socket.emit('create_room', {
+                  category: cardType,
+                  roundOcc: round ?? 5
+                })
+              }
+            >
+              Create Room
+            </button>
+            {isJoin &&
+              <input
+                type="text"
+                ref={inputRef}
+                placeholder="Enter invitation code..."
+                className="h-12 w-full rounded-xl border border-white/10 bg-slate-900 px-4 text-center font-semibold text-white outline-none placeholder:text-slate-500 focus:border-lime-300/60 focus:ring-2 focus:ring-lime-300/20 lg:w-44"
+                onChange={(e) => setroomId(e.target.value)}
+              />}
 
-          {isJoin &&
-            <input
-              type="text"
-              ref={inputRef}
-              placeholder='Enter invitation code here...'
-              className='bg-slate-800 w-1/2 m-2 rounded-lg p-1'
-              onChange={(e) => setroomId(e.target.value)}
-            />}
-
-          {!isJoin ? (<button
-            className='bg-emerald-600 w-1/2 px-3 py-2 rounded-lg'
-            onClick={() => joinRoom()}>
-            Join Room
-          </button>) : (<button
-            className='bg-emerald-600 w-1/2 px-3 py-2 rounded-lg'
-            onClick={() => {
-              setRoomId(roomID);
-              socket.emit('join_room', { roomId: roomID });
-            }}>
-            Confirm Join
-          </button>)}
+            <button
+              type="button"
+              className={`${isJoin ? 'w-full lg:w-40' : 'w-full'} h-12 rounded-xl border border-emerald-400/30 bg-emerald-950/60 px-4 text-sm font-black text-emerald-300 transition hover:border-emerald-300/60 hover:bg-emerald-900/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-300 lg:w-32`}
+              onClick={() => {
+                if (isJoin) {
+                  setRoomId(roomID);
+                  socket.emit('join_room', { roomId: roomID });
+                } else {
+                  joinRoom();
+                }
+              }}
+            >
+              {isJoin ? 'Confirm Join' : 'Join Room'}
+            </button>
+          </div>
         </div>
+
+        {errorMessage && <p className="mb-3 text-center text-sm font-semibold text-red-300" role="alert">{errorMessage}</p>}
+
 
         <div className="mx-auto mb-8 grid max-w-2xl grid-cols-3 gap-2 sm:mb-10 sm:gap-3">
           <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-2 py-4 text-center text-xs font-semibold text-slate-400 shadow-xl backdrop-blur sm:text-sm">
-            Round <span id="round-num" className="mt-1 block text-2xl font-extrabold text-white">{roundStart?.round ?? 1}</span>
-            <span className="text-slate-500">of 5</span>
+            Round <span id="round-num" className="mt-1 block text-2xl font-extrabold text-white">{roundStart?.round ?? 0}</span>
+            <span className="text-slate-500">of {round ?? roundStart?.roundOcc ?? 0}</span>
           </div>
           <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-2 py-4 text-center text-xs font-semibold text-slate-400 shadow-xl backdrop-blur sm:text-sm">
             You <span id="p1-score" className="mt-1 block text-2xl font-extrabold text-white">{myScore}</span>
@@ -251,7 +300,7 @@ export default function page() {
               : ''}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-3">
           {/* Player Card */}
           <div className="rounded-3xl border border-lime-200/15 bg-gradient-to-br from-emerald-900/40 via-slate-900/95 to-slate-950/95 p-5 shadow-2xl shadow-black/30 sm:p-7">
 
@@ -263,10 +312,11 @@ export default function page() {
                   <li key={stat}>
                     <button
                       onClick={() => sendStat(stat)}
-                      className="flex min-h-12 w-full items-center justify-between rounded-xl border border-white/10 bg-slate-950/35 px-4 py-3 text-left transition hover:border-lime-300/40 hover:bg-emerald-900/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-300 disabled:cursor-not-allowed disabled:opacity-60"
+                      disabled={!roundStart?.isMyTurn || Boolean(result)}
+                      className="group flex min-h-12 w-full items-center justify-between rounded-xl border border-white/10 bg-slate-950/35 px-4 py-3 text-left shadow-sm transition hover:-translate-y-px hover:border-lime-300/50 hover:bg-emerald-900/40 active:translate-y-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <span className="text-xs font-bold tracking-widest text-slate-400">{stat.toUpperCase()}</span>
-                      <strong className="text-white">{myCard?.[stat] ?? '??'}</strong>
+                      <span className="text-xs font-bold tracking-widest text-slate-400 group-hover:text-lime-200">{stat.toUpperCase()}</span>
+                      <strong className="rounded-lg border border-white/10 bg-black/20 px-2.5 py-1 text-sm text-white">{myCard?.[stat] ?? '??'}</strong>
                     </button>
                   </li>
                 ))}
