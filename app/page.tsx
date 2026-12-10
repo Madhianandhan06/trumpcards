@@ -99,6 +99,11 @@ export default function Page() {
 
   const [winner, setWinner] = useState<PlayerWinner | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [rematchReadyCount, setRematchReadyCount] = useState(0);
+  const [rematchRequested, setRematchRequested] = useState(false);
+  const [rematchRequester, setRematchRequester] = useState<0 | 1 | null>(null);
+  const [acceptRematchAvailable, setAcceptRematchAvailable] = useState(false);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -110,6 +115,19 @@ export default function Page() {
     socket.emit('play_stat', { roomId, stat });
   }
 
+  function toggleSound() {
+    setSoundEnabled((current) => {
+      const next = !current;
+      window.localStorage.setItem('trumpcards-sound', next ? 'on' : 'off');
+      return next;
+    });
+  }
+
+  function requestRematch() {
+    setRematchRequested(true);
+    socket.emit('request_rematch', { roomId });
+  }
+
   console.log(cardType)
   console.log(winner)
 
@@ -118,11 +136,19 @@ export default function Page() {
   }, [isJoin]);
 
   useEffect(() => {
+    setSoundEnabled(window.localStorage.getItem('trumpcards-sound') !== 'off');
+  }, []);
+
+  useEffect(() => {
     const handleRoomCreated = ({ roomId, roundOcc }: { roomId: string; roundOcc: number }) => {
       console.log('Room created:', roomId);
       setRoomId(roomId);
       setRound(roundOcc);
       setErrorMessage('');
+      setWinner(null);
+      setRematchReadyCount(0);
+      setRematchRequested(false);
+      setRematchRequester(null);
     };
     const handleRoundStart = (data: RoundStart) => {
       setRoundStart(data);
@@ -132,6 +158,11 @@ export default function Page() {
       setResult(null);
       setMyScore(data.myScore);
       setOpponentScore(data.opponentScore);
+      setWinner(null);
+      setRematchReadyCount(0);
+      setRematchRequested(false);
+      setRematchRequester(null);
+      if (window.localStorage.getItem('trumpcards-sound') !== 'off') playSound('next');
       console.log(data);
     };
     const handleRoundResult = (result: RoundResult) => {
@@ -139,6 +170,18 @@ export default function Page() {
       setResult(result);
       setMyScore(result.myScore);
       setOpponentScore(result.opponentScore);
+      if (window.localStorage.getItem('trumpcards-sound') !== 'off') {
+        const iWon = result.roundWinner === 'TIE'
+          ? false
+          : result.roundWinner === 'P1'
+            ? result.playerIndex === 0
+            : result.playerIndex === 1;
+        playSound(result.roundWinner === 'TIE'
+          ? 'tie'
+          : iWon
+            ? 'win'
+            : 'lose');
+      }
     };
     const handleGameOver = (data: { winner: PlayerWinner }) => {
       console.log('Game over:', data);
@@ -146,6 +189,13 @@ export default function Page() {
     };
     const handleError = (message: string) => setErrorMessage(message);
     const handleConnectionError = (error: Error) => setErrorMessage(error.message);
+    const handleRematchStatus = ({ readyCount, requesterIndex }: {
+      readyCount: number;
+      requesterIndex?: number;
+    }) => {
+      setRematchReadyCount(readyCount);
+      setRematchRequester(requesterIndex === 0 || requesterIndex === 1 ? requesterIndex : null);
+    };
 
     socket.on('room_created', handleRoomCreated);
     socket.on('round_start', handleRoundStart);
@@ -153,6 +203,7 @@ export default function Page() {
     socket.on('game_over', handleGameOver);
     socket.on('error_msg', handleError);
     socket.on('connect_error', handleConnectionError);
+    socket.on('rematch_status', handleRematchStatus);
     socket.connect();
 
     return () => {
@@ -162,11 +213,28 @@ export default function Page() {
       socket.off('game_over', handleGameOver);
       socket.off('error_msg', handleError);
       socket.off('connect_error', handleConnectionError);
+      socket.off('rematch_status', handleRematchStatus);
       socket.disconnect();
     };
   }, []);
 
   const playerIndex = result?.playerIndex ?? roundStart?.playerIndex;
+
+  useEffect(() => {
+    if (
+      rematchRequester === null ||
+      rematchRequester === roundStart?.playerIndex ||
+      rematchReadyCount !== 1
+    ) {
+      setAcceptRematchAvailable(false);
+      return;
+    }
+
+    setAcceptRematchAvailable(true);
+    const timeout = window.setTimeout(() => setAcceptRematchAvailable(false), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [rematchReadyCount, rematchRequester, roundStart?.playerIndex]);
+
   const winnerName = (player: Exclude<PlayerWinner, 'TIE'>) => {
     if (playerIndex === undefined) return null;
     return playerIndex === (player === 'P1' ? 0 : 1) ? 'You' : 'Opponent';
@@ -185,6 +253,14 @@ export default function Page() {
           <h1 className="text-center text-4xl font-black tracking-tight text-white sm:text-5xl">
             Trump<span className="text-red-600">Cards</span>
           </h1>
+          <button
+            type="button"
+            aria-pressed={soundEnabled}
+            onClick={toggleSound}
+            className="rounded-full border border-white/10 bg-slate-900/70 px-3 py-2 text-sm font-bold text-slate-300 transition hover:border-lime-300/40 hover:text-white sm:absolute sm:left-0 sm:top-1"
+          >
+            {soundEnabled ? 'Sound: On' : 'Sound: Off'}
+          </button>
           {roomId &&
             <div className="rounded-full border border-lime-300/20 bg-lime-300/10 px-4 py-2 text-sm sm:absolute sm:right-0 sm:top-1">
               <span className="text-slate-400">Room ID:</span>{' '}
@@ -282,23 +358,46 @@ export default function Page() {
         </div>
 
         <div className="mx-auto mb-8 max-w-2xl text-center text-sm font-semibold text-slate-400 sm:mb-10 sm:text-base">
-          {!roundStart ?
+          {winner ? (
+            <h3 className="text-center text-lg font-bold text-lime-200">
+              {winner === 'TIE' ? "It's a tie!" : winnerName(winner) ? `${winnerName(winner)} won the match!` : ''}
+            </h3>
+          ) : !roundStart ? (
             <h3 className="text-center text-lg font-bold text-lime-200">
               Create a room to play!
             </h3>
-            : (<h3 className="text-center text-lg font-bold text-lime-200">
-              {roundStart?.isMyTurn ? 'Your turn' : "Opponent's turn"}
-            </h3>)}
+          ) : (
+            <h3 className="text-center text-lg font-bold text-lime-200">
+              {roundStart.isMyTurn ? 'Your turn' : "Opponent's turn"}
+            </h3>
+          )}
         </div>
 
-
-        <div className="mt-7 min-h-7 text-center text-lg font-bold text-lime-200" id="status-msg" aria-live="polite">
-          {winner
-            ? winner === 'TIE' ? "It's a tie!" : winnerName(winner) ? `${winnerName(winner)} won the match!` : ''
-            : result
-              ? result.roundWinner === 'TIE' ? "Round tied!" : winnerName(result.roundWinner) ? `${winnerName(result.roundWinner)} won this round!` : ''
-              : ''}
-        </div>
+        {winner && (
+          <div className="mx-auto mt-3 flex max-w-sm flex-col items-center gap-2">
+            <button
+              type="button"
+              onClick={requestRematch}
+              disabled={rematchRequested}
+              className="h-11 w-full mb-4 rounded-xl bg-lime-300 px-5 text-sm font-black text-slate-950 transition hover:bg-lime-200 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {rematchRequested
+                ? 'Waiting for opponent...'
+                : acceptRematchAvailable ? 'Accept' : 'Rematch'}
+            </button>
+            {(rematchReadyCount > 0 || rematchRequested) && (
+              <span className="text-xs mb-2 font-semibold text-slate-400" aria-live="polite">
+                {rematchRequester === null
+                  ? rematchRequested
+                    ? 'Rematch request sent. Waiting for opponent...'
+                    : 'Rematch request received. Restart the game server to identify the sender.'
+                  : rematchRequester === roundStart?.playerIndex
+                    ? 'Rematch request sent. Waiting for opponent...'
+                    : `Player ${rematchRequester + 1} sent you a rematch request`}
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-3">
           {/* Player Card */}

@@ -52,14 +52,14 @@ function getTwoRandomCards(activeDeck, excludedCards = []) {
 }
 
 function startNextRound(roomId, room) {
-  if (room.round >= 5) {
+  if (room.round >= room.roundOcc) {
+    room.isGameOver = true;
     const winner = room.p1Score > room.p2Score ? 'P1' : room.p2Score > room.p1Score ? 'P2' : 'TIE';
     io.to(roomId).emit('game_over', {
       winner,
       p1Score: room.p1Score,
       p2Score: room.p2Score,
     });
-    rooms.delete(roomId);
     return;
   }
 
@@ -79,6 +79,7 @@ function emitRoundStart(room) {
     const isP1 = index === 0;
     io.to(playerId).emit('round_start', {
       round: room.round,
+      roundOcc: room.roundOcc,
       playerIndex: index,
       myCard: room.currentCards[index],
       isMyTurn: room.turnIndex === index,
@@ -90,8 +91,33 @@ function emitRoundStart(room) {
 
 io.on('connection', (socket) => {
 
+socket.on('request_rematch', ({ roomId } = {}) => {
+  const room = rooms.get(roomId);
+  if (!room || !room.isGameOver || !room.players.includes(socket.id)) return;
+
+  room.rematchPlayers = room.rematchPlayers || new Set();
+  room.rematchPlayers.add(socket.id);
+  io.to(roomId).emit('rematch_status', {
+    readyCount: room.rematchPlayers.size,
+    requesterIndex: room.players.indexOf(socket.id),
+  });
+
+  if (room.rematchPlayers.size !== 2) return;
+
+  room.p1Score = 0;
+  room.p2Score = 0;
+  room.round = 1;
+  room.turnIndex = 0;
+  room.isResolving = false;
+  room.isGameOver = false;
+  room.previousCards = [];
+  room.rematchPlayers = new Set();
+  room.currentCards = getTwoRandomCards(room.deck);
+  emitRoundStart(room);
+});
+
   // P1 creates room
-  socket.on('create_room', async ({ category } = {}) => {
+  socket.on('create_room', async ({ category, roundOcc } = {}) => {
     try {
       if (typeof category !== 'string' || !category.trim()) {
         socket.emit('error_msg', 'Choose a valid card category.');
@@ -120,13 +146,15 @@ io.on('connection', (socket) => {
         p1Score: 0,
         p2Score: 0,
         round: 1,
+        roundOcc: Number.isInteger(roundOcc) && roundOcc > 0 ? roundOcc : 5,
         turnIndex: 0, // 0 = P1 picks stat, 1 = P2 picks stat
         currentCards: null,
         previousCards: [],
         isResolving: false,
+        isGameOver: false,
       });
       socket.join(roomId);
-      socket.emit('room_created', { roomId });
+      socket.emit('room_created', { roomId, roundOcc: rooms.get(roomId).roundOcc });
     } catch (error) {
       console.error(`Failed to load the "${category}" deck:`, error);
       socket.emit('error_msg', 'Could not load that deck from the database.');
@@ -200,7 +228,7 @@ io.on('connection', (socket) => {
       if (rooms.get(roomId) === room) {
         startNextRound(roomId, room);
       }
-    }, 5000);
+    }, 1000);
   });
 });
 
